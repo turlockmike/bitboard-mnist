@@ -1,0 +1,96 @@
+{
+  "dataset": "MNIST official test set (10,000 images)",
+  "bitboard_avx2": {
+    "accuracy_pct": 97.35,
+    "correct": 9735,
+    "weights_bytes": 1960,
+    "latency_ns_1core": 356.6,
+    "throughput_imgs_per_sec_1core": 2804559
+  },
+  "bitboard_scalar_c": {
+    "accuracy_pct": 97.35,
+    "latency_ns_1core": 968.9,
+    "throughput_imgs_per_sec_1core": 1032110
+  },
+  "reference_154byte_int64": {
+    "accuracy_pct": 95.11,
+    "correct": 9511,
+    "total_bytes": 154,
+    "latency_us_1core": 246.6,
+    "throughput_imgs_per_sec_1core": 4055,
+    "errors_fixed_by_bitboard": 337,
+    "total_errors": 489
+  },
+  "per_digit": [
+    {
+      "digit": 0,
+      "count": 980,
+      "acc_154byte_pct": 96.63,
+      "acc_bitboard_pct": 98.98,
+      "delta_pct": 2.35
+    },
+    {
+      "digit": 1,
+      "count": 1135,
+      "acc_154byte_pct": 97.71,
+      "acc_bitboard_pct": 99.21,
+      "delta_pct": 1.5
+    },
+    {
+      "digit": 2,
+      "count": 1032,
+      "acc_154byte_pct": 96.12,
+      "acc_bitboard_pct": 97.77,
+      "delta_pct": 1.65
+    },
+    {
+      "digit": 3,
+      "count": 1010,
+      "acc_154byte_pct": 94.85,
+      "acc_bitboard_pct": 97.43,
+      "delta_pct": 2.57
+    },
+    {
+      "digit": 4,
+      "count": 982,
+      "acc_154byte_pct": 95.42,
+      "acc_bitboard_pct": 97.15,
+      "delta_pct": 1.73
+    },
+    {
+      "digit": 5,
+      "count": 892,
+      "acc_154byte_pct": 94.28,
+      "acc_bitboard_pct": 97.53,
+      "delta_pct": 3.25
+    },
+    {
+      "digit": 6,
+      "count": 958,
+      "acc_154byte_pct": 97.81,
+      "acc_bitboard_pct": 97.81,
+      "delta_pct": 0.0
+    },
+    {
+      "digit": 7,
+      "count": 1028,
+      "acc_154byte_pct": 93.19,
+      "acc_bitboard_pct": 95.04,
+      "delta_pct": 1.85
+    },
+    {
+      "digit": 8,
+      "count": 974,
+      "acc_154byte_pct": 91.68,
+      "acc_bitboard_pct": 96.71,
+      "delta_pct": 5.03
+    },
+    {
+      "digit": 9,
+      "count": 1009,
+      "acc_154byte_pct": 93.06,
+      "acc_bitboard_pct": 95.74,
+      "delta_pct": 2.68
+    }
+  ]
+}

@@ -1,0 +1,19 @@
+# Binaries & build artifacts
+*.exe
+*.out
+*.o
+bin/
+bench_vs_mlp
+bitboard_mnist
+
+# Downloaded MNIST data
+data/
+*.bin
+*.npz
+*.npy
+
+# Python cache
+__pycache__/
+*.pyc
+.venv/
+venv/
