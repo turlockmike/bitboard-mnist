@@ -47,9 +47,9 @@ make auto && ./bitboard_auto
 
 - **Auto-selected 12 primitives on MNIST (zero human hints):** `ink_128`, `diag_bslsh`, `edge_top`, `edge_lft`, `in_tl`, `cav_right`, `cav_left`, `corn_br`, `in_tr`, `corn_tl`, `corn_tr`, `diag_slash`.
 - **Teacher vs. no teacher (MNIST dev split, 50k train → 10k dev):** No-teacher auto-cascade hits **99.11%** (`89` dev errors) at **445 ns/img**; adding our `99.61%` Teacher CNN buys another **−14 errors (`99.25%` dev / `99.28%` test)**.
-- **Zero-shot generalization to Fashion-MNIST (`--dataset fashion`, 2m 0s on CPU, no teacher):**
-  - Automatically discovered clothing-specific silhouette & sole primitives (`ink_128`, `edge_rgt`, `diag_slash`, `edge_bot`, `in_br`, `in_tr`, `corn_bl`, `edge_lft`, `edge_top`, `cav_left`, `tip_bot`, `cav_bot`) and emitted [`model/auto_compiled_fashion.h`](model/auto_compiled_fashion.h).
-  - **Official 10k Fashion-MNIST test set:** **88.29%** (`88.65%` Stage 2, matching/beating a standard `784→128→10` MLP) at **1,149.9 ns/image (`869,648 images/sec` on 1 CPU core)** with `S1 = 54.1%` exiting at `95.90%` accuracy. *(Reveals a clear next DSL upgrade for shaded imagery: adding `> 32` / `> 192` multi-threshold bitboards for dark fabrics and highlights.)*
+- **Generalization to Fashion-MNIST (zero teacher, pure AVX2 `int8`):**
+  - **v1 (single `> 127` threshold, auto-compiled in 2m 0s, [`model/auto_compiled_fashion.h`](model/auto_compiled_fashion.h)):** **88.29%** official 10k test (`88.65%` Stage 2) at **1.15 µs/image (`870k images/sec`)**.
+  - **v2 (multi-threshold `> 31, > 127, > 191` + `14×14` `|dx|, |dy|` texture gradients, trained in 2m 15s on CPU, [`model/bitboard_fashion_v2.h`](model/bitboard_fashion_v2.h)):** **91.09%** official 10k test (`91.30%` Stage 2, **+2.80%** over v1 — CNN-tier accuracy with zero convolutions and zero floats!) at **1.87 µs/image (`535,160 images/sec` on 1 CPU core)**, with **54.4%** of items exiting at Stage 1 at **97.98% accuracy** (~132× faster than PyTorch Tiny CNN).
 
 ---
 
