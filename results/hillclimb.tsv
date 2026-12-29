@@ -1,0 +1,12 @@
+pass	cluster	root_cause	change	before	after	newly_broken	verdict
+0	baseline	192d bitboard (12ch x 4x4, >127, sklearn L2 int8)	baseline	252	252	0	baseline
+0b	all	sklearn L2 underfits vs AdamW+Cosine on int8 features	AdamW+Cosine int8 training	252	216	-	keep
+1	4->9,7->9	Off-center digits shift across coarse grid boundaries	Bitboard integer bbox centering (~12ns shifts)	216	201	80	keep
+2	4->9,9->7	4x4 grid (6x6px cells) blurs 4 crossbar vs 9 loop	Finer 6x6 grid (4x4px nibble cells, 432d, 165ns AVX2!)	201	177	41	keep
+3	9->7,4->1	No local corner/T-junction detectors	Add 8 bitwise 2x2 outer/inner corner channels (720d)	177	166	26	keep_for_linear_check
+4	9->7,8->9	Hard >127 threshold breaks faint strokes/loops	Add dual threshold (>31) fringe + faint-hole channels	166	163	19	revert_for_speed
+5	5->6,9->4	Hard grid cell boundaries cause edge jitter	Add overlapping half-step 5x5 grid (1342d)	163	157	22	revert_for_speed
+6	rot/shift	Static train set brittle to shifts & rotation	3x rot (+-12 deg) + shift (+-1px) aug on 432d linear	177	158	-	keep (v2-linear: 98.42% dev, zero NN!)
+7	4->9,9->4	Linear head cannot model AND conjunctions	Add int8 ReLU combiner (432->64->10) + 3x aug	158	128	-	keep
+8	all	Teacher CNN (99.32% dev) gives rich soft targets + 6x affine aug	Distill Teacher CNN + 6x affine aug into 432->64->10 int8	128	103	-	keep (98.97% dev, rot15=98.45%)
+9	remaining	Capacity bottleneck at H=64 on 6x augmented set	Widen int8 combiner 432->96->10 + Teacher CNN distillation	103	99	-	keep (99.01% dev, rot10=98.90%, rot15=98.55%)

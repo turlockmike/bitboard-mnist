@@ -1,29 +1,31 @@
 # Bitboard MNIST
 
-**97.35% MNIST test accuracy at 2.8 million digits/sec on a single CPU core — with zero neural network, zero floating-point math, zero FFT, and 1.9 KB of `int8` weights.**
+**Pure-C bitboard handwritten digit classifiers hitting 98.45% at 3.65M digits/sec (zero neural network) and 99.28% at 1.65M digits/sec (Teacher-CNN distilled `int8`) on a single CPU core — with zero floating-point math and zero FFT.**
 
-A ~100-line single-header C classifier ([`model/bitboard_mnist.h`](model/bitboard_mnist.h)) designed by reverse-engineering Miles Cranmer's viral 154-byte MNIST classifier and translating its geometric core into hardware bitboard instructions (`movemask`, `CLZ`, `CTZ`, `POPCNT`, and `maddubs`).
+Built by reverse-engineering Miles Cranmer's viral 154-byte MNIST classifier, translating its geometric core into hardware bitboard instructions (`movemask`, `CLZ`, `CTZ`, `vpshufb` nibble-`POPCNT`, `maddubs`), and hill-climbing accuracy and speed on a strictly separated dev split before confirming on the untouched 10,000-image official MNIST test set.
 
-![Speed vs Accuracy and Per-Digit Comparison](figures/benchmark_comparison.png)
+![Speed vs Accuracy Frontier and Per-Digit Comparison](figures/benchmark_comparison.png)
 
 ---
 
-## Key Results
+## Key Results (Official 10,000-Image MNIST Test Set, 1 CPU Core)
 
-Evaluated on the full official **10,000-image MNIST test set** (single CPU core, zero test-time augmentation):
+All C timings are single-threaded, barrier-verified (`__asm__ volatile` per image) across 2,000,000 classifications with bit-exact agreement between Python and C:
 
-| Classifier | Architecture / Engine | Test Acc | Weight Size | Latency / Image | Throughput (1 core) |
-|---|---|---:|---:|---:|---:|
-| PyTorch Tiny CNN (9k params) | Neural Net (PyTorch CPU) | ~98.5% | ~36 KB | 247.4 µs | 4,042 /s |
-| Miles Cranmer 154-Byte | 4D FFT + `int64` overflow hash (NumPy) | **95.11%** | **57 B** | 246.6 µs | 4,055 /s |
-| PyTorch MLP (`784→128→10`) | Neural Net (PyTorch CPU) | ~97.8% | 404 KB | 56.7 µs | 17,625 /s |
-| Pure-C MLP (`784→64→10`) | Native C Neural Net (`-O3 -march=native`) | ~97.4% | 203 KB | 1.30 µs (1,296 ns) | 771,317 /s |
-| **Bitboard MNIST (Scalar C99)** | **24× `uint32` bitboards + `POPCNT` + `int8`** | **97.35%** | **1.9 KB** | **0.97 µs (969 ns)** | **1,032,110 /s** |
-| **Bitboard MNIST (AVX2)** | **24× `uint32` bitboards + `POPCNT` + `maddubs`** | **97.35%** | **1.9 KB** | **0.36 µs (357 ns)** | **2,804,559 /s** |
+| Classifier | Engine / Notes | Official Test Acc | `±10°` Rot | `±15°` Rot | Weight Size | Latency / Img | Throughput (1 core) |
+|---|---|---:|---:|---:|---:|---:|---:|
+| PyTorch Tiny CNN (9k params) | Neural Net (PyTorch CPU) | ~98.5% | — | — | ~36 KB | 247.4 µs | 4,042 /s |
+| Miles Cranmer 154-Byte | 4D FFT + `int64` hash (NumPy) | 95.11% | — | — | **57 B** | 246.6 µs | 4,055 /s |
+| PyTorch MLP (`784→128→10`) | Neural Net (PyTorch CPU) | ~97.8% | — | — | 404 KB | 56.7 µs | 17,625 /s |
+| Pure-C MLP (`784→64→10`) | Native C `float32` NN (`-O3 -march=native`) | ~97.4% | — | — | 203 KB | 1.29 µs | 776,270 /s |
+| **Bitboard Tiny C** (`bitboard_tiny.h`) | **640 B `.text` machine code**, 699 B C source | 97.35% | — | — | 1.9 KB | 1.85 µs | 539,295 /s |
+| **Bitboard Zero-Mul** (`bitboard_nomul.h`) | **0 `imul` instructions** (PoT shift-add `{-4..+4}`) | 97.74% | — | — | 1.9 KB | 0.53 µs | 1,869,699 /s |
+| **Bitboard v1 AVX2** (`bitboard_mnist.h`) | `4×4` bitboard, zero NN, zero float | 97.35% | 96.95% | 96.20% | 1.9 KB | 0.36 µs | 2,808,420 /s |
+| **Bitboard v2 Linear** (`bitboard_v2_linear.h`) | **`6×6` centered nibble-POPCNT, zero NN, zero float** | **98.45%** | **97.50%** | **97.00%** | **4.4 KB** | **0.27 µs (274 ns)** | **3,650,100 /s** |
+| **Bitboard v2 Distilled** (`bitboard_v2_distilled.h`) | **`6×6` centered + distilled `int8` `H=96`, zero float** | **99.28%** *(72 errs)* | **98.50%** | **98.55%** | **43 KB** | **0.61 µs (607 ns)** | **1,646,659 /s** |
 
-- **+2.24% higher accuracy** than the 154-byte classifier (**97.35% vs. 95.11%**), fixing **337 of its 489 errors**.
-- **~690× faster** than the 154-byte FFT classifier and **3.6× faster** than an equivalent native C neural network (`784→64→10`) compiled with the exact same compiler flags.
-- **Bit-exact agreement** across Python (`scripts/train_export.py`), portable C99 scalar, and AVX2 C (`9,735 / 10,000`).
+- **`v2-linear` (zero NN):** **98.45%** at **274 ns/image (3.65M digits/sec)** — **~900× faster** than the 154-byte FFT classifier and **4.7× faster** than a native C float32 MLP.
+- **`v2-distilled` (`int8`):** **99.28% (`9,928 / 10,000`)** at **607 ns/image (1.65M digits/sec)** — eliminating **72.8%** of v1's errors, maintaining **98.55%** under random `±15°` rotations, and still running **2.1× faster** than a C-native float32 MLP-64 and **~407× faster** than a PyTorch tiny CNN.
 
 ---
 
@@ -31,79 +33,75 @@ Evaluated on the full official **10,000-image MNIST test set** (single CPU core,
 
 ![Bitboard MNIST Pipeline](figures/bitboard_pipeline.png)
 
-Instead of running matrix-heavy neural network layers or a 4D float64 FFT (`irfftn`), Bitboard MNIST represents the central `24×24` digit crop as **24 `uint32_t` bitboards** (1 bit per pixel, thresholded at `>= 128` via a single `_mm256_movemask_epi8` instruction per row):
+Instead of running convolutional kernels or a 4D `float64` FFT (`irfftn`), Bitboard MNIST packs the digit into **`uint32_t` bitboards** (1 bit per pixel via `_mm256_movemask_epi8` at `>= 128`):
 
-1. **Oriented Stroke Maps (7 channels):** Computed across all 24 pixels of a row in single-cycle bitwise shifts and masks:
-   - Raw ink (`c`), top/bottom horizontal edges (`c & ~up`, `c & ~dn`), left/right vertical edges (`c & ~left`, `c & ~right`), and `/` vs. `\` diagonals (`c & ur & dl & ~(ul & dr)`).
-2. **Directional Cavities & Holes (5 channels):** Computed via exact U/D/L/R ray-casting over the bitboard:
-   - Vertical scans (`has_up`, `has_dn`) take **1 bitwise `|=` per row**.
-   - Horizontal scans (`has_lt`, `has_rt`) take **2 instructions per row** using hardware bit-scan (`__builtin_ctz` and `__builtin_clz`).
-   - Intersecting these four scans yields **enclosed holes** (`0, 6, 8, 9`), **left-facing bays** (`3, 2-top, 5-bot`), **right-facing bays** (`5-top, 2-bot, 6-top`), **top cups** (`4`), and **bottom arches** (`7, 9`).
-3. **4×4 Spatial Pooling via Hardware `POPCNT`:** Packs 6 rows × 6 bits = 36 bits into a `uint64_t` and counts bits in one `__builtin_popcountll` instruction → **192 small `uint8` counts (`0..36`)**.
-4. **Integer Linear Vote:** A single `10 × 192` `uint8 × int8` dot product (`1,920` weights + `40`-byte `int32` bias = `1,960` bytes, living completely inside L1 cache). On AVX2, all 192 features fit in 6 YMM registers and score all 10 digits in 60 `_mm256_maddubs_epi16` instructions.
+1. **Exact Integer BBox Centering (~12 ns):** ORs all rows together, finds `(x_min, x_max)` in 2 instructions (`__builtin_ctz` / `__builtin_clz`), and shifts every bitboard row by `(dx, dy)` to eliminate translation jitter.
+2. **12 Oriented-Stroke & Cavity Bitboards (8 rows/iter in AVX2):**
+   - **7 stroke channels** (learned from `X * d(d(X))`): raw ink, top/bottom horizontal edges, left/right vertical edges, and `/` vs. `\` diagonals.
+   - **5 directional cavity channels** via exact U/D/L/R ray-casting (`|=` vertically, `CTZ`/`CLZ` horizontally): enclosed holes (`0, 6, 8, 9`), left bays (`3, 2-top, 5-bot`), right bays (`5-top, 2-bot, 6-top`), top cups (`4`), and bottom arches (`7, 9`).
+3. **6×6 Nibble-`POPCNT` Pooling (165 ns for all 432 features!):** Because a `6×6` grid on a `24×24` crop makes each cell **`4×4` pixels = 1 exact nibble wide**, a single `_mm256_shuffle_epi8` lookup counts all 6 columns across 8 rows (2 full bands = 12 cells) in 6 AVX2 instructions.
+4. **Pure `int8` Scoring (Zero Floats, Zero Overflow):**
+   - **`v2-linear`:** Accumulates 7×64-byte `maddubs` products directly in `int16` (`max 7 × 2 × 16 × 127 = 28,448 < 32,767`, zero overflow!) → **274 ns total**.
+   - **`v2-distilled`:** Unrolls 4 hidden neurons at a time to reuse feature loads in YMM registers, shifts ReLU activations into `[0..127]` (`max 2 × 127 × 127 = 32,258 < 32,767`, zero saturation!) → **607 ns total at 99.28%**.
 
-Adding the 5 bitwise cavity channels directly fixes the hardest digits from the 154-byte classifier:
-- **Digit 8:** `91.68% → 96.71%` (**+5.03%**) — enclosed two-hole detection
-- **Digit 5:** `94.28% → 97.53%` (**+3.25%**) — right-top + left-bottom bays
-- **Digit 3:** `94.85% → 97.43%` (**+2.58%**) — double left-facing bays
-- **Digit 0:** `96.63% → 98.98%` (**+2.35%**) and **Digit 1:** `97.71% → 99.21%` (**+1.50%**)
+---
+
+## Hill-Climb Log (Strict `50k train → 10k dev`, `x_test` Held Out)
+
+Every change was motivated by clustering failures on `dev = x_train[50000:]` and logged in [`results/hillclimb.tsv`](results/hillclimb.tsv):
+
+| Pass | Root Cause Attacked | Change | Dev Errors (`10k`) | Dev Acc | `±15°` Rot | Verdict |
+|---|---|---|---:|---:|---:|---|
+| 0 | Baseline (`4×4`, sklearn L2 `int8`) | — | 252 | 97.48% | — | baseline |
+| 0b | Suboptimal L2 fit on quantized features | AdamW + Cosine `int8` | 216 | 97.84% | 96.20% | keep |
+| 1 | Off-center digits shift across cells | Integer bit-shift bbox centering | 201 | 97.99% | 95.90% | keep |
+| 2 | `4×4` grid blurs `4` crossbar vs. `9` loop | **`6×6` nibble grid (432d, 165ns AVX2)** | 177 | 98.23% | 96.45% | keep |
+| 6 | Static training brittle to shift/rotation | 3× `±12°` rot + `±1px` shift aug (zero inf. cost) | 158 | 98.42% | 96.85% | keep (`v2-linear`) |
+| 7 | Linear head cannot model AND conjunctions | `int8` ReLU combiner (`432→64→10`) + 3× aug | 128 | 98.72% | 97.60% | keep |
+| 8 | Hard labels miss inter-class geometry | **Teacher CNN (`99.32%`) distillation + 6× affine aug** | 103 | 98.97% | 98.45% | keep |
+| 9 | Capacity ceiling at `H=64` on 300k aug | Widen `int8` combiner to `H=96` | **99** | **99.01%** | **98.55%** | keep (`v2-distilled`) |
+| **Confirm** | Refit on full 60k → untouched `x_test` | **`v2-linear` / `v2-distilled`** | **155 / 72** | **98.45% / 99.28%** | **97.00% / 98.55%** | **confirmed** |
+
+---
+
+## Program Size, Zero-Multiply, and Weight Compression
+
+- **Tiny Program Code (no weights):** [`model/bitboard_tiny.h`](model/bitboard_tiny.h) is **699 bytes** minified C (`451 B` `zlib`) and compiles with `gcc -Os -march=native` to just **640 bytes (`0x280`) of raw x86-64 machine code** (`.text`) — smaller than a single 784-byte MNIST image — at bit-exact **97.35%**.
+- **Zero-Multiply Variant:** [`model/bitboard_nomul.h`](model/bitboard_nomul.h) trains power-of-2 weights `{-4, -2, -1, 0, +1, +2, +4}` so every score is `bias + s1 + (s2 << 1) + (s4 << 2)` — verified **0 `imul` instructions** in the compiled binary at **97.74%** and **1.87M digits/sec** (or **1.93M/s** with `-DBITBOARD_EARLY_EXIT` skipping skinny `1`s via raw `if` logic at 99.67% precision).
+- **Sub-1KB Weight Quantization (`python scripts/measure_compression.py` on v1 192d):**
+  - **`int6`:** **97.41%** in **1,212 B** (`zlib`)
+  - **`int4`:** **97.10%** in **801 B** (`zlib`) / 980 B raw packed
+  - **`int3`:** **96.71%** in **646 B** (`zlib`) / 740 B raw packed
+  - **Pruned `int4` (64% sparse):** **96.48%** in **661 B** (`zlib`)
 
 ---
 
 ## Quick Start
 
-### 1. Export MNIST Test Binaries (auto-downloads MNIST if needed)
-
 ```bash
+# 1. Install Python dependencies and export MNIST test binaries (auto-downloads MNIST)
 pip install -r requirements.txt
 python scripts/train_export.py --export-data-only
+
+# 2. Build and benchmark Bitboard v2 Linear (98.45%, 274 ns, 3.65M/s, zero NN)
+gcc -O3 -march=native -Imodel -o bitboard_v2_linear src/main_v2.c
+./bitboard_v2_linear
+
+# 3. Build and benchmark Bitboard v2 Distilled (99.28%, 607 ns, 1.65M/s, zero float)
+gcc -O3 -march=native -Imodel -DBUILD_V2_DISTILLED -o bitboard_v2_distilled src/main_v2.c
+./bitboard_v2_distilled
+
+# 4. Other variants: Tiny 640B .text, Zero-Multiply (0 imul), and C-vs-MLP benchmark
+make tiny && ./bitboard_tiny
+make nomul && ./bitboard_nomul
+make bench && ./bench_vs_mlp
 ```
-
-*(Omit `--export-data-only` to re-train `model/bitboard_weights.h` from scratch on the 60,000 MNIST training images.)*
-
-### 2. Compile & Run the C Classifier
-
-```bash
-# AVX2 fast path (~357 ns/image, ~2.8M digits/sec on 1 core)
-gcc -O3 -march=native -Imodel -o bitboard_mnist src/main.c
-./bitboard_mnist
-
-# Portable C99 scalar fallback (no SIMD, ~969 ns/image, ~1.0M digits/sec)
-gcc -O3 -DBITBOARD_SCALAR -Imodel -o bitboard_mnist_scalar src/main.c
-./bitboard_mnist_scalar
-
-# Apples-to-apples C-vs-C benchmark against a native float32 MLP (784->64->10)
-gcc -O3 -march=native -ffast-math -Imodel -o bench_vs_mlp src/bench_vs_mlp.c
-./bench_vs_mlp
-```
-
-Or simply drop [`model/bitboard_mnist.h`](model/bitboard_mnist.h) and [`model/bitboard_weights.h`](model/bitboard_weights.h) into any C/C++ project and call `classify_mnist_bitboard(img_784_bytes)`.
-
----
-
-## How Small Can It Compress?
-
-Because the entire model is just `10 × 192` integer weights (`1,920` weights + `10` biases), it quantizes and compresses aggressively (`python scripts/measure_compression.py`):
-
-| Weight Format | Official Test Acc | Raw Packed Size | `zlib -9` | `lzma -9` |
-|---|---:|---:|---:|---:|
-| **`int6` (6-bit)** | **97.41%** | 1,460 B | 1,212 B | 1,276 B |
-| `int8` (8-bit, default in C) | 97.35% | 1,940 B | 1,653 B | 1,684 B |
-| `int5` (5-bit) | 97.32% | 1,220 B | 1,008 B | 1,096 B |
-| **`int4` (4-bit)** | **97.10%** | **980 B** | **801 B** | 912 B |
-| **`int3` (3-bit)** | **96.71%** | **740 B** | **646 B** | 740 B |
-| Pruned `int4` (`\|w\| > 1`, 64% sparse) | 96.48% | — | **661 B** | 792 B |
-| `int2` (ternary `{-1, 0, +1}`) | 90.27% | 500 B | 302 B | 396 B |
-
-- **Under 1 KB weights (`int4`):** **97.10%** accuracy in **801 bytes** compressed (**980 B** raw packed).
-- **Sub-650 B weights (`int3`):** **96.71%** accuracy in **646 bytes** compressed — still **+1.60% above** the 154-byte classifier.
-- The entire commented header [`model/bitboard_mnist.h`](model/bitboard_mnist.h) compresses to **~2.3 KB** (`zlib`), and a minified/golfed Python+`int3` build fits comfortably under ~1 KB total.
 
 ---
 
 ## Research Notes: Dissecting the 154-Byte MNIST Classifier
 
-This project started by probing Miles Cranmer's viral 154-byte classifier (`python scripts/probe_154byte.py`):
+This project began by probing Miles Cranmer's 154-byte classifier (`python scripts/probe_154byte.py`):
 
 ```python
 from numpy import*
@@ -111,16 +109,12 @@ d=gradient
 p=argmin([*b"+0GZe1hI-YUmra./_J&UyWxx=xq3f+2_e|#p&fw&0 &SsG-R.b%]Ho@9P"]**c_[11:21]@fft.irfftn(X*d(d(X))).T[:,:3].flat[:57])
 ```
 
-Five surprising findings from probing its weights and features directly guided our Bitboard design:
-
-1. **It is a pure homogeneous quadratic form** $p(X) = \arg\min_c X^T M_c X$, making it 100% brightness/scale-invariant.
-2. **Why `X * d(d(X))` beats 784 raw pixels by +9%:** Linear maps (`X`, `irfftn(X)`, `d(d(X))`) and pixelwise `X**2` all stall at **86–88%** with a linear head, whereas `X * d(d(X))` jumps to **96.93%** (10k train) / **97.33%** (60k train) because it computes four oriented stroke-energy channels (`X·d²X/dy²`, `X·d²X/dx²`, `X·d²X/dxdy`, and `X·(dX/dx - dX/dy)`). Removing horizontal strokes alone collapses accuracy to **33.0%**.
-3. **Feature 0 is an exact closed-form stroke-energy bias:** Analytically proportional to $-\sum (\partial_x X + \partial_y X)^2$ (`r = 0.99981`). Zeroing Feature 0 alone drops accuracy by **−38.92%**.
-4. **`int64` overflow acts as both a PRNG codebook and a power-of-2 sparsity mask:**
-   - On Windows NumPy 1.26 (where default int is `int32`), the snippet collapses from **95.11%** to **8.40%**.
-   - Even ASCII characters with high powers of 2 overflow to **exact zero** (`'@' = 64 = 2^6` at index 54 zeroes all 10 digits — a discovered feature kill-switch; `' ' = 32` zeroes digits `2–9`; `'0'`, `'p'`, `'P'` zero digits `5–9`).
-   - 10+ of the 57 features have singular value `0` (e.g., features `0, 1, 2` have `|corr| > 0.9995`), letting the discrete optimizer sum **multiple ASCII hash draws** on the same underlying feature (implicit residual vector quantization). That explains why `W64` has only **0.269** weight-space cosine similarity with optimal float64 weights yet **0.851** test logit correlation!
-5. **Where it fails:** **12 of its 20 most confident mistakes are serifed `1`s** (horizontal base/top bars trigger its horizontal-stroke detector).
+Key empirical findings that directly shaped Bitboard MNIST:
+1. **Homogeneous quadratic form** $p(X) = \arg\min_c X^T M_c X$ → 100% scale-invariant.
+2. **`X * d(d(X))` acts as 4 oriented stroke-energy detectors** (`X·d²X/dy²`, `X·d²X/dx²`, `X·d²X/dxdy`, `X·(dX/dx - dX/dy)`), jumping linear accuracy from 86–88% (`X`, `X²`, `d²X`) to **97.33%**; removing horizontal strokes collapses accuracy to **33.0%**.
+3. **Feature 0** is analytically $-\sum (\partial_x X + \partial_y X)^2$ (`r = 0.99981`); zeroing it alone costs **−38.92%**.
+4. **`int64` overflow acts as both a PRNG codebook and a power-of-2 zero mask** (`'@' = 64 = 2^6` at index 54 zeroes all 10 digits; on Windows `int32` default it collapses from 95.11% → 8.40%). Collinear features (`0, 1, 2` have `|corr| > 0.9995`) let the optimizer sum multiple hash draws (implicit residual vector quantization).
+5. **Failure mode:** **12 of its 20 most confident mistakes are serifed `1`s** (horizontal serifs fool its horizontal-stroke detector).
 
 | 154-Byte `int64` Overflow Weights & `2^k` Zero Masks |
 |---|
@@ -144,26 +138,43 @@ Five surprising findings from probing its weights and features directly guided o
 
 ```text
 bitboard-mnist/
-├── README.md                 # Main write-up, benchmarks, and figures
-├── EVALUATION.md             # Reproducible verification & timing protocol
-├── LICENSE                   # MIT License
-├── Makefile                  # Build targets (avx2, scalar, bench)
-├── release.json              # Machine-readable release metadata & metrics
-├── requirements.txt          # Python dependencies (numpy, scikit-learn, matplotlib)
+├── README.md                           # Main write-up, benchmarks, hill-climb log, figures
+├── EVALUATION.md                       # Reproducible verification & timing protocol
+├── LICENSE                             # MIT License
+├── Makefile                            # Targets: v2-linear, v2-distilled, avx2, scalar, tiny, nomul, bench
+├── release.json                        # Machine-readable release metadata & metrics
+├── requirements.txt                    # Python dependencies
 ├── model/
-│   ├── bitboard_mnist.h      # Self-contained header-only C classifier (AVX2 + scalar)
-│   └── bitboard_weights.h    # 1,920 int8 weights + 40-byte int32 bias
+│   ├── bitboard_extract_6x6.h          # 165 ns centered 6x6 AVX2 nibble-POPCNT bitboard extractor
+│   ├── bitboard_v2_linear.h            # v2 Linear zero-NN classifier (98.45%, 274 ns, 3.65M/s)
+│   ├── bitboard_v2_linear_weights.h    # 4.4 KB int8 weights
+│   ├── bitboard_v2_distilled.h         # v2 Distilled int8 classifier (99.28%, 607 ns, 1.65M/s)
+│   ├── bitboard_v2_distilled_weights.h # 43 KB int8 weights (448 -> 96 -> 10)
+│   ├── bitboard_mnist.h                # v1 4x4 bitboard classifier (97.35%, 356 ns, 1.9 KB)
+│   ├── bitboard_weights.h              # v1 1.9 KB int8 weights
+│   ├── bitboard_tiny.h                 # 699 B C / 640 B x86-64 .text machine-code variant
+│   ├── bitboard_nomul.h                # Zero-multiply shift-add + symbolic early-exit (97.74%, 0 imul)
+│   └── bitboard_nomul_weights.h        # Power-of-2 {-4,-2,-1,0,+1,+2,+4} weights & shift-add scorer
 ├── src/
-│   ├── main.c                # Verifies 97.35% on 10k MNIST + measures single-core speed
-│   └── bench_vs_mlp.c        # Apples-to-apples C-vs-C benchmark vs float32 MLP-64
+│   ├── main_v2.c                       # Barrier-verified benchmark & accuracy verifier for v2 models
+│   ├── main.c                          # v1 verifier & benchmark
+│   ├── main_variants.c                 # Tiny & zero-multiply verifier & benchmark
+│   └── bench_vs_mlp.c                  # Apples-to-apples C-vs-C benchmark vs float32 MLP-64
 ├── scripts/
-│   ├── train_export.py       # Trains weights on 60k MNIST & exports model/bitboard_weights.h
-│   ├── probe_154byte.py      # Reproduces dissection & ablations of the 154-byte classifier
-│   ├── measure_compression.py# Quantization & zlib/lzma compression sweep (int8 -> int2)
-│   └── generate_figures.py   # Regenerates figures/ and results/
-├── figures/                  # Pre-rendered plots embedded above
+│   ├── train_v2.py                     # Trains TeacherCNN (60k) & exports v2 linear + distilled headers
+│   ├── train_export.py                 # Trains v1 int8 weights & exports MNIST test binaries
+│   ├── train_nomul.py                  # Trains zero-multiply power-of-2 weights via QAT STE
+│   ├── hillclimb_eval.py               # Dev-split error clustering & ASCII failure inspector
+│   ├── hillclimb_pass.py               # Passes 0-5 (centering, 6x6 grid, 2x2 corners, dual thresh)
+│   ├── hillclimb_pass2.py              # Passes 6-7 (rot/shift aug + tiny int8 conjunction combiner)
+│   ├── hillclimb_pass3.py              # Passes 8-9 (TeacherCNN distillation + 6x affine aug)
+│   ├── probe_154byte.py                # Dissection & ablations of Miles Cranmer's 154-byte classifier
+│   ├── measure_compression.py          # Quantization & zlib/lzma compression sweep
+│   └── generate_figures.py             # Regenerates figures/ and results/
+├── figures/                            # Pre-rendered plots embedded above
 └── results/
-    ├── summary.json          # Exact measured accuracies & latencies
+    ├── hillclimb.tsv                   # Full pass-by-pass hill-climb log
+    ├── summary.json                    # Exact measured accuracies & latencies
     └── per_digit_comparison.csv
 ```
 

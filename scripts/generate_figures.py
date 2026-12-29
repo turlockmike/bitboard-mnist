@@ -109,20 +109,22 @@ def make_benchmark_figure(per_digit_154, per_digit_bb):
 
     # Panel 1: Latency (us, log scale) vs Test Accuracy (%)
     points = [
-        ("Bitboard AVX2\n(0.36 µs, 1.9 KB)", 0.357, 97.35, "#22c55e", 160, (-12, 16)),
-        ("Bitboard Scalar C\n(0.97 µs, 1.9 KB)", 0.969, 97.35, "#38bdf8", 110, (-16, -34)),
-        ("C-native MLP-64\n(1.30 µs, 203 KB)", 1.296, 97.40, "#94a3b8", 95, (14, -4)),
-        ("PyTorch MLP-128\n(56.7 µs, 404 KB)", 56.7, 97.80, "#a855f7", 95, (-55, 14)),
-        ("154-Byte FFT Hash\n(246.6 µs, 57 B)", 246.6, 95.11, "#f97316", 120, (-120, 10)),
-        ("PyTorch Tiny CNN\n(247.4 µs, 36 KB)", 247.4, 98.50, "#ec4899", 95, (-125, -4)),
+        ("Bitboard v2 Distilled\n(0.61 µs, 99.28%)", 0.607, 99.28, "#10b981", 190, (12, -10)),
+        ("Bitboard v2 Linear\n(0.27 µs, 98.45%, 0-NN)", 0.274, 98.45, "#22c55e", 160, (12, 8)),
+        ("Bitboard v1 AVX2\n(0.36 µs, 97.35%)", 0.357, 97.35, "#38bdf8", 110, (-22, -32)),
+        ("Zero-Mul PoT\n(0.53 µs, 97.74%, 0 imul)", 0.535, 97.74, "#eab308", 110, (12, -4)),
+        ("C-native MLP-64\n(1.29 µs, 203 KB)", 1.288, 97.40, "#94a3b8", 95, (14, -6)),
+        ("PyTorch MLP-128\n(56.7 µs, 404 KB)", 56.7, 97.80, "#a855f7", 95, (-60, 14)),
+        ("154-Byte FFT Hash\n(246.6 µs, 57 B)", 246.6, 95.11, "#f97316", 120, (-122, 10)),
+        ("PyTorch Tiny CNN\n(247.4 µs, 36 KB)", 247.4, 98.50, "#ec4899", 95, (-128, -4)),
     ]
     for label, us, acc, col, sz, offset in points:
         ax1.scatter(us, acc, c=col, s=sz, edgecolors="white", linewidths=1.2, zorder=5)
         ax1.annotate(label, (us, acc), xytext=offset, textcoords="offset points",
-                     color="#f1f5f9", fontsize=8.2, fontweight="bold")
+                     color="#f1f5f9", fontsize=7.9, fontweight="bold")
     ax1.set_xscale("log")
-    ax1.set_xlim(0.2, 650)
-    ax1.set_ylim(94.6, 99.1)
+    ax1.set_xlim(0.18, 650)
+    ax1.set_ylim(94.6, 99.75)
     ax1.grid(True, which="both", color="#334155", linestyle="--", alpha=0.5)
     ax1.set_xlabel("Single-Core Latency per Image (µs, log scale — lower is faster)", color="#e2e8f0", fontsize=9.5)
     ax1.set_ylabel("MNIST Test Accuracy (%)", color="#e2e8f0", fontsize=9.5)

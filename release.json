@@ -1,7 +1,7 @@
 {
   "repository_name": "bitboard-mnist",
-  "title": "Bitboard MNIST: 97.35% Accuracy at 2.8M Digits/Sec with Zero Neural Network and Zero Floats",
-  "description": "A ~100-line pure-C bitboard MNIST classifier (97.35% official test accuracy, 357 ns/image on 1 CPU core, 1.9 KB int8 weights) built by dissecting Miles Cranmer's 154-byte MNIST classifier.",
+  "title": "Bitboard MNIST: Up to 99.28% Accuracy at 1.65M–3.65M Digits/Sec with Zero Floats",
+  "description": "Pure-C AVX2 bitboard MNIST classifiers: 98.45% at 274 ns (3.65M/s, zero NN), 99.28% at 607 ns (1.65M/s, Teacher-CNN distilled int8), 97.74% with zero multiply instructions, and a 640-byte .text machine-code variant.",
   "topics": [
     "mnist",
     "bitboard",
@@ -11,22 +11,47 @@
     "c",
     "computer-vision",
     "quantization",
+    "knowledge-distillation",
     "interpretable-ml",
     "mnist-golf",
-    "zero-float",
-    "handwritten-digit-recognition"
+    "zero-float"
   ],
   "publication_status": "Published",
-  "model_name": "Bitboard-MNIST-192",
+  "model_name": "Bitboard-MNIST-v2",
   "release_date": "2026-12-29",
   "metrics": {
-    "official_test_accuracy_pct": 97.35,
-    "official_test_correct": 9735,
-    "official_test_total": 10000,
-    "weights_bytes_int8": 1960,
-    "latency_ns_avx2_1core": 356.6,
-    "throughput_imgs_per_sec_avx2_1core": 2804559,
-    "latency_ns_scalar_1core": 968.9,
-    "throughput_imgs_per_sec_scalar_1core": 1032110
+    "v2_distilled_avx2": {
+      "official_test_accuracy_pct": 99.28,
+      "official_test_correct": 9928,
+      "rot10_accuracy_pct": 98.50,
+      "rot15_accuracy_pct": 98.55,
+      "weights_bytes_int8": 44392,
+      "latency_ns_1core": 607.3,
+      "throughput_imgs_per_sec_1core": 1646659
+    },
+    "v2_linear_avx2": {
+      "official_test_accuracy_pct": 98.45,
+      "official_test_correct": 9845,
+      "rot10_accuracy_pct": 97.50,
+      "rot15_accuracy_pct": 97.00,
+      "weights_bytes_int8": 4520,
+      "latency_ns_1core": 274.0,
+      "throughput_imgs_per_sec_1core": 3650100
+    },
+    "nomul_shiftadd": {
+      "official_test_accuracy_pct": 97.74,
+      "official_test_correct": 9774,
+      "imul_instructions": 0,
+      "latency_ns_1core": 534.8,
+      "throughput_imgs_per_sec_1core": 1869699
+    },
+    "v1_linear_avx2": {
+      "official_test_accuracy_pct": 97.35,
+      "official_test_correct": 9735,
+      "weights_bytes_int8": 1960,
+      "latency_ns_1core": 356.1,
+      "throughput_imgs_per_sec_1core": 2808420
+    },
+    "tiny_c_machine_code_bytes": 640
   }
 }
