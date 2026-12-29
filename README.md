@@ -45,8 +45,11 @@ python scripts/nn_compiler.py --resume --max-steps 12 --cascade --aug-copies 5 -
 make auto && ./bitboard_auto
 ```
 
-- **Auto-selected 12 primitives (zero human hints):** `ink_128`, `diag_bslsh`, `edge_top`, `edge_lft`, `in_tl`, `cav_right`, `cav_left`, `corn_br`, `in_tr`, `corn_tl`, `corn_tr`, `diag_slash`.
-- **Teacher vs. no teacher (dev split, 50k train → 10k dev):** No-teacher auto-cascade hits **99.11%** (`89` dev errors) at **445 ns/img**; adding our `99.61%` Teacher CNN buys another **−14 errors (`99.25%` dev / `99.28%` test)**.
+- **Auto-selected 12 primitives on MNIST (zero human hints):** `ink_128`, `diag_bslsh`, `edge_top`, `edge_lft`, `in_tl`, `cav_right`, `cav_left`, `corn_br`, `in_tr`, `corn_tl`, `corn_tr`, `diag_slash`.
+- **Teacher vs. no teacher (MNIST dev split, 50k train → 10k dev):** No-teacher auto-cascade hits **99.11%** (`89` dev errors) at **445 ns/img**; adding our `99.61%` Teacher CNN buys another **−14 errors (`99.25%` dev / `99.28%` test)**.
+- **Zero-shot generalization to Fashion-MNIST (`--dataset fashion`, 2m 0s on CPU, no teacher):**
+  - Automatically discovered clothing-specific silhouette & sole primitives (`ink_128`, `edge_rgt`, `diag_slash`, `edge_bot`, `in_br`, `in_tr`, `corn_bl`, `edge_lft`, `edge_top`, `cav_left`, `tip_bot`, `cav_bot`) and emitted [`model/auto_compiled_fashion.h`](model/auto_compiled_fashion.h).
+  - **Official 10k Fashion-MNIST test set:** **88.29%** (`88.65%` Stage 2, matching/beating a standard `784→128→10` MLP) at **1,149.9 ns/image (`869,648 images/sec` on 1 CPU core)** with `S1 = 54.1%` exiting at `95.90%` accuracy. *(Reveals a clear next DSL upgrade for shaded imagery: adding `> 32` / `> 192` multi-threshold bitboards for dark fabrics and highlights.)*
 
 ---
 

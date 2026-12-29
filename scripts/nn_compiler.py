@@ -11,6 +11,7 @@ Automates the full compilation pipeline:
           combiner, optionally distilled from a Teacher CNN via --teacher-logits) -> >99% at ~450 ns!
 """
 import argparse
+import gzip
 import json
 import subprocess
 import time
@@ -24,6 +25,23 @@ from train_export import load_mnist
 from hillclimb_pass3 import affine_warp_batch
 
 REPO_ROOT = Path(__file__).resolve().parents[1]
+
+
+def load_fashion_mnist():
+    """Load Fashion-MNIST directly from ~/.keras/datasets/fashion-mnist/*.gz (pure Python gzip)."""
+    d = Path.home() / ".keras" / "datasets" / "fashion-mnist"
+    def read_imgs(p):
+        with gzip.open(p, "rb") as f:
+            return np.frombuffer(f.read(), dtype=np.uint8, offset=16).reshape(-1, 28, 28).copy()
+    def read_lbls(p):
+        with gzip.open(p, "rb") as f:
+            return np.frombuffer(f.read(), dtype=np.uint8, offset=8).copy()
+    return (
+        read_imgs(d / "train-images-idx3-ubyte.gz"),
+        read_lbls(d / "train-labels-idx1-ubyte.gz"),
+        read_imgs(d / "t10k-images-idx3-ubyte.gz"),
+        read_lbls(d / "t10k-labels-idx1-ubyte.gz"),
+    )
 
 # (name, cost_ns, py_expr, avx2_expr, group)
 # Available AVX2 vars (8 uint32 rows in __m256i):
@@ -319,19 +337,21 @@ def emit_avx2_cascade_c(
 
 def main():
     parser = argparse.ArgumentParser()
+    parser.add_argument("--dataset", choices=["mnist", "fashion"], default="mnist")
     parser.add_argument("--resume", action="store_true")
     parser.add_argument("--max-steps", type=int, default=12)
-    parser.add_argument("--time-budget", type=float, default=60.0)
+    parser.add_argument("--time-budget", type=float, default=120.0)
     parser.add_argument("--cost-penalty", type=float, default=0.00015)
     parser.add_argument("--cascade", action="store_true", help="Compile 2-stage AVX2 cascade (Stage 1 linear + Stage 2 int8)")
     parser.add_argument("--aug-copies", type=int, default=5)
     parser.add_argument("--emit-c", action="store_true")
     args = parser.parse_args()
 
-    state_path = REPO_ROOT / "results" / "compiler_state.json"
+    suffix = "" if args.dataset == "mnist" else f"_{args.dataset}"
+    state_path = REPO_ROOT / "results" / f"compiler_state{suffix}.json"
     t_start = time.perf_counter()
 
-    x_train, y_train, _, _ = load_mnist()
+    x_train, y_train, x_test, y_test = load_mnist() if args.dataset == "mnist" else load_fashion_mnist()
     x_tr, y_tr = x_train[:50000], y_train[:50000]
     x_dv, y_dv = x_train[50000:], y_train[50000:]
 
@@ -379,13 +399,21 @@ def main():
 
     # Build (1 + aug_copies)x augmented training set (NO teacher — pure hard labels!)
     rng = np.random.default_rng(2026)
-    imgs_list = [x_tr] + [affine_warp_batch(x_tr, rng, rot_deg=14.0, shift_px=1.5, scale_j=0.08, shear_j=0.10) for _ in range(args.aug_copies)]
+    if args.dataset == "fashion":
+        # Fashion-MNIST benefits from mild shift/scale + horizontal flip (shoes/bags/shirts flip cleanly!)
+        imgs_list = [x_tr, x_tr[:, :, ::-1].copy()]
+        for k in range(max(0, args.aug_copies - 1)):
+            base = x_tr if (k % 2 == 0) else x_tr[:, :, ::-1].copy()
+            imgs_list.append(affine_warp_batch(base, rng, rot_deg=6.0, shift_px=1.5, scale_j=0.06, shear_j=0.05))
+    else:
+        imgs_list = [x_tr] + [affine_warp_batch(x_tr, rng, rot_deg=14.0, shift_px=1.5, scale_j=0.08, shear_j=0.10) for _ in range(args.aug_copies)]
     x_aug = np.concatenate(imgs_list, axis=0)
-    y_aug = np.tile(y_tr, 1 + args.aug_copies)
+    y_aug = np.tile(y_tr, len(imgs_list))
 
     print(f"\nExtracting auto-selected {len(selected)} primitives + 14x14 grayscale on {len(x_aug):,} images...", flush=True)
     F_aug = extract_selected(x_aug, selected, add_gray=True)
     F_dv  = extract_selected(x_dv, selected, add_gray=True)
+    F_te  = extract_selected(x_test, selected, add_gray=True)
     n_bb = len(selected) * 36
 
     # Stage 1 linear (auto-selected primitives only!)
@@ -408,11 +436,16 @@ def main():
         S1_W = np.round(W * sc).astype(np.int8); S1_B = np.round(b * sc).astype(np.int32)
         L1_tr = F_aug[:50000, :n_bb].astype(np.int32) @ S1_W.astype(np.int32).T + S1_B
         m1_tr = np.sort(L1_tr, axis=1)[:, -1] - np.sort(L1_tr, axis=1)[:, -2]
-        T1 = int(np.quantile(m1_tr, 0.18))  # ~82% exit at Stage 1
+        # Calibrate Stage-1 exit margin on train so exit precision is high (mnist: ~82%, fashion: ~55% since harder!)
+        q_s1 = 0.18 if args.dataset == "mnist" else 0.45
+        T1 = int(np.quantile(m1_tr, q_s1))
         L1_dv = F_dv[:, :n_bb].astype(np.int32) @ S1_W.astype(np.int32).T + S1_B
         p1_dv = np.argmax(L1_dv, axis=1)
         m1_dv = np.sort(L1_dv, axis=1)[:, -1] - np.sort(L1_dv, axis=1)[:, -2]
-    print(f"Auto Stage 1 ({len(selected)} prims) dev: {(p1_dv==y_dv).mean()*100:.2f}% | T1={T1} (S1 exit={(m1_dv>=T1).mean()*100:.1f}%)", flush=True)
+        L1_te = F_te[:, :n_bb].astype(np.int32) @ S1_W.astype(np.int32).T + S1_B
+        p1_te = np.argmax(L1_te, axis=1)
+        m1_te = np.sort(L1_te, axis=1)[:, -1] - np.sort(L1_te, axis=1)[:, -2]
+    print(f"Auto Stage 1 ({len(selected)} prims) dev: {(p1_dv==y_dv).mean()*100:.2f}% | T1={T1} (S1 exit={(m1_dv>=T1).mean()*100:.1f}%, exit acc={(p1_dv[m1_dv>=T1]==y_dv[m1_dv>=T1]).mean()*100:.2f}%)", flush=True)
 
     # Stage 2 pure-int8 combiner (NO teacher — hard labels + label smoothing 0.05!)
     H1, H2 = 160, 64
@@ -442,44 +475,50 @@ def main():
         sh2 = max(0, int(np.ceil(np.log2(max(int(h2_tr.max()), 1) / 127.0))))
         s3 = 127.0 / np.max(np.abs(W3)); W3_i8 = np.round(W3 * s3).astype(np.int8); b3_i32 = np.round(b3 * s1 * s2 * s3 / (2 ** (sh1 + sh2))).astype(np.int32)
 
-        h1d = np.clip(np.maximum(0, F_dv.astype(np.int32) @ W1_i8.astype(np.int32).T + b1_i32) >> sh1, 0, 127).astype(np.int32)
-        h2d = np.clip(np.maximum(0, h1d @ W2_i8.astype(np.int32).T + b2_i32) >> sh2, 0, 127).astype(np.int32)
-        p2_dv = np.argmax(h2d @ W3_i8.astype(np.int32).T + b3_i32, axis=1)
+        def s2_infer(Fi):
+            h1 = np.clip(np.maximum(0, Fi.astype(np.int32) @ W1_i8.astype(np.int32).T + b1_i32) >> sh1, 0, 127).astype(np.int32)
+            h2 = np.clip(np.maximum(0, h1 @ W2_i8.astype(np.int32).T + b2_i32) >> sh2, 0, 127).astype(np.int32)
+            return np.argmax(h2 @ W3_i8.astype(np.int32).T + b3_i32, axis=1)
+
+        p2_dv = s2_infer(F_dv)
+        p2_te = s2_infer(F_te)
         casc_dv = np.where(m1_dv >= T1, p1_dv, p2_dv)
-        print(f"Auto Stage 2 (NO teacher!) dev: {(p2_dv==y_dv).mean()*100:.2f}% ({(p2_dv!=y_dv).sum()} errs)", flush=True)
-        print(f"Auto 2-Stage Cascade (NO teacher!) dev: {(casc_dv==y_dv).mean()*100:.2f}% ({(casc_dv!=y_dv).sum()} errs)", flush=True)
+        casc_te = np.where(m1_te >= T1, p1_te, p2_te)
+        print(f"Auto Stage 2 (NO teacher!) dev: {(p2_dv==y_dv).mean()*100:.2f}% | official test: {(p2_te==y_test).mean()*100:.2f}%", flush=True)
+        print(f"Auto 2-Stage Cascade       dev: {(casc_dv==y_dv).mean()*100:.2f}% | official test: {(casc_te==y_test).mean()*100:.2f}% (S1 exit={(m1_te>=T1).mean()*100:.1f}%)", flush=True)
 
     if args.emit_c:
-        hdr = REPO_ROOT / "model" / "auto_compiled.h"
+        hdr = REPO_ROOT / "model" / f"auto_compiled{suffix}.h"
         emit_avx2_cascade_c(selected, S1_W, S1_B, T1, W1_i8, b1_i32, sh1, W2_i8, b2_i32, sh2, W3_i8, b3_i32, hdr)
         print(f"Emitted AVX2 2-Stage Cascade C header -> {hdr}", flush=True)
-        x_dv.astype(np.uint8).tofile(REPO_ROOT / "data" / "dev_imgs.bin")
-        y_dv.astype(np.uint8).tofile(REPO_ROOT / "data" / "dev_lbls.bin")
-        driver = REPO_ROOT / "data" / "verify_auto_avx2.c"
-        driver.write_text("""#include <stdio.h>
+        x_test.astype(np.uint8).tofile(REPO_ROOT / "data" / f"test{suffix}_imgs.bin")
+        y_test.astype(np.uint8).tofile(REPO_ROOT / "data" / f"test{suffix}_lbls.bin")
+        driver = REPO_ROOT / "data" / f"verify_auto{suffix}.c"
+        driver.write_text(f"""#include <stdio.h>
 #include <stdlib.h>
 #include <time.h>
-#include "auto_compiled.h"
-int main(void){
+#include "auto_compiled{suffix}.h"
+int main(void){{
     const int N=10000; uint8_t *im=malloc(N*784), *lb=malloc(N);
-    FILE *f1=fopen("data/dev_imgs.bin","rb"), *f2=fopen("data/dev_lbls.bin","rb");
+    FILE *f1=fopen("data/test{suffix}_imgs.bin","rb"), *f2=fopen("data/test{suffix}_lbls.bin","rb");
     if(!f1||!f2||fread(im,784,N,f1)!=N||fread(lb,1,N,f2)!=N) return 1;
     fclose(f1); fclose(f2);
-    int ok=0, s1=0, s2=0;
-    for(int i=0;i<N;i++){ int st=0; if(classify_auto_cascade_avx2(im+i*784,&st)==lb[i]) ok++; if(st==1) s1++; else s2++; }
+    int ok=0, s1=0, s1ok=0, s2=0, s2ok=0;
+    for(int i=0;i<N;i++){{ int st=0; int p=classify_auto_cascade_avx2(im+i*784,&st);
+        if(st==1){{s1++; if(p==lb[i]){{ok++;s1ok++;}}}} else {{s2++; if(p==lb[i]){{ok++;s2ok++;}}}} }}
     volatile int sink=0; struct timespec t0,t1; clock_gettime(CLOCK_MONOTONIC,&t0);
-    for(int r=0;r<100;r++){ int a=0; for(int i=0;i<N;i++){ const uint8_t *p=im+i*784; __asm__ volatile("":"+r"(p)::"memory"); a+=classify_auto_cascade_avx2(p,NULL); } sink+=a; }
+    for(int r=0;r<100;r++){{ int a=0; for(int i=0;i<N;i++){{ const uint8_t *p=im+i*784; __asm__ volatile("":"+r"(p)::"memory"); a+=classify_auto_cascade_avx2(p,NULL); }} sink+=a; }}
     clock_gettime(CLOCK_MONOTONIC,&t1);
     double ns=((t1.tv_sec-t0.tv_sec)*1e9+(t1.tv_nsec-t0.tv_nsec))/(100.0*N);
-    printf("Auto-AVX2 Cascade verified: %.2f%% (%d/10000) | S1=%.1f%% S2=%.1f%% | %.1f ns/img (%.0f img/s) [sink=%d]\\n",
-           100.0*ok/N, ok, 100.0*s1/N, 100.0*s2/N, ns, 1e9/ns, sink);
+    printf("Auto-AVX2 Cascade ({args.dataset}) verified on 10k TEST: %.2f%% (%d/10000) | S1=%.1f%% (%.2f%%) S2=%.1f%% (%.2f%%) | %.1f ns/img (%.0f img/s) [sink=%d]\\n",
+           100.0*ok/N, ok, 100.0*s1/N, s1?100.0*s1ok/s1:0.0, 100.0*s2/N, s2?100.0*s2ok/s2:0.0, ns, 1e9/ns, sink);
     return 0;
-}
+}}
 """, encoding="utf-8")
-        exe = REPO_ROOT / "data" / "verify_auto_avx2.exe"
+        exe = REPO_ROOT / "data" / f"verify_auto{suffix}.exe"
         subprocess.check_call(["gcc", "-O3", "-march=native", f"-I{REPO_ROOT/'model'}", str(driver), "-o", str(exe)])
         subprocess.check_call([str(exe)], cwd=str(REPO_ROOT))
-        for tmp in [driver, exe, REPO_ROOT / "data" / "dev_imgs.bin", REPO_ROOT / "data" / "dev_lbls.bin"]:
+        for tmp in [driver, exe, REPO_ROOT / "data" / f"test{suffix}_imgs.bin", REPO_ROOT / "data" / f"test{suffix}_lbls.bin"]:
             tmp.unlink(missing_ok=True)
 
 
