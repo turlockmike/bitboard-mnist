@@ -109,7 +109,7 @@ def make_benchmark_figure(per_digit_154, per_digit_bb):
 
     # Panel 1: Latency (us, log scale) vs Test Accuracy (%)
     points = [
-        ("Bitboard v2 Distilled\n(0.61 µs, 99.28%)", 0.607, 99.28, "#10b981", 190, (12, -10)),
+        ("Bitboard v2 Fast Cascade\n(0.53 µs, 99.28%, 1.90M/s)", 0.527, 99.28, "#10b981", 210, (12, -10)),
         ("Bitboard v2 Linear\n(0.27 µs, 98.45%, 0-NN)", 0.274, 98.45, "#22c55e", 160, (12, 8)),
         ("Bitboard v1 AVX2\n(0.36 µs, 97.35%)", 0.357, 97.35, "#38bdf8", 110, (-22, -32)),
         ("Zero-Mul PoT\n(0.53 µs, 97.74%, 0 imul)", 0.535, 97.74, "#eab308", 110, (12, -4)),

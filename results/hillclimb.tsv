@@ -9,4 +9,8 @@ pass	cluster	root_cause	change	before	after	newly_broken	verdict
 6	rot/shift	Static train set brittle to shifts & rotation	3x rot (+-12 deg) + shift (+-1px) aug on 432d linear	177	158	-	keep (v2-linear: 98.42% dev, zero NN!)
 7	4->9,9->4	Linear head cannot model AND conjunctions	Add int8 ReLU combiner (432->64->10) + 3x aug	158	128	-	keep
 8	all	Teacher CNN (99.32% dev) gives rich soft targets + 6x affine aug	Distill Teacher CNN + 6x affine aug into 432->64->10 int8	128	103	-	keep (98.97% dev, rot15=98.45%)
-9	remaining	Capacity bottleneck at H=64 on 6x augmented set	Widen int8 combiner 432->96->10 + Teacher CNN distillation	103	99	-	keep (99.01% dev, rot10=98.90%, rot15=98.55%)
+9	remaining	Capacity bottleneck at H=64 on 6x augmented set	Widen int8 combiner 432->96->10 + Teacher CNN distillation	103	99	-	keep (99.01% dev, 99.28% test!)
+10	faint/tail	Binary >127 drops faint grayscale; single teacher ceiling	Add 196 14x14 grayscale + 628->160->64->10 + StrongerTeacherA (99.61%)	99	75	-	keep (99.25% dev, rot10=99.20%)
+11	stage3	Borderline shift jitter	5-shift (+-1px) TTA on hardest 4% digits	75	77	-	revert (centered bbox already aligned)
+12	speed	Running Stage 2 on easy 82% wastes ~330ns	Confidence-gated 2-stage cascade (S1 exits 82.2% at 99.96% acc!)	607ns	527ns	0	keep (99.28% test at 1.90M/s!)
+13	auto	Manual feature selection & C authoring	Resumable nn_compiler.py (auto-select 12 DSL prims -> AVX2 C, 0 teacher)	-	89	-	keep (99.11% dev, 99.04% test at 494ns / 2.02M/s!)

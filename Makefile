@@ -3,9 +3,9 @@ CFLAGS_COMMON = -O3 -Wall -Wextra -Imodel
 CFLAGS_AVX2 = $(CFLAGS_COMMON) -march=native
 CFLAGS_SCALAR = $(CFLAGS_COMMON) -DBITBOARD_SCALAR
 
-.PHONY: all avx2 scalar tiny nomul nomul-fast v2-linear v2-distilled bench clean
+.PHONY: all avx2 scalar tiny nomul nomul-fast v2-linear v2-distilled v2-cascade v3-cascade auto bench clean
 
-all: v2-linear v2-distilled
+all: v2-linear v2-cascade auto
 
 avx2:
 	$(CC) $(CFLAGS_AVX2) -o bitboard_mnist src/main.c
@@ -28,8 +28,17 @@ v2-linear:
 v2-distilled:
 	$(CC) $(CFLAGS_AVX2) -DBUILD_V2_DISTILLED -o bitboard_v2_distilled src/main_v2.c
 
+v2-cascade:
+	$(CC) $(CFLAGS_AVX2) -o bitboard_v2_cascade src/main_v2_cascade.c
+
+v3-cascade:
+	$(CC) $(CFLAGS_AVX2) -o bitboard_v3_cascade src/main_v3.c
+
+auto:
+	$(CC) $(CFLAGS_AVX2) -o bitboard_auto src/main_auto.c
+
 bench:
 	$(CC) $(CFLAGS_AVX2) -ffast-math -o bench_vs_mlp src/bench_vs_mlp.c
 
 clean:
-	rm -f bitboard_mnist* bitboard_tiny* bitboard_nomul* bitboard_v2* bench_vs_mlp*
+	rm -f bitboard_mnist* bitboard_tiny* bitboard_nomul* bitboard_v2* bitboard_v3* bitboard_auto* bench_vs_mlp*
